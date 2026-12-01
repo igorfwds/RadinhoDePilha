@@ -292,7 +292,8 @@ struct MatchNarrationView: View {
         guard let minutes = match.elapsedMinutes, match.isLive else {
             return match.status.spokenDescription
         }
-        return "\(match.status.spokenDescription), \(minutes) minutos"
+        let counted = MatchPeriod.containing(minute: minutes).countedMinute(minutes)
+        return "\(match.status.spokenDescription), \(counted) minutos"
     }
 
     /// Scoreboard as a single spoken sentence.

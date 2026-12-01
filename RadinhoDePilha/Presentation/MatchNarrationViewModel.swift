@@ -460,7 +460,8 @@ final class MatchNarrationViewModel {
         """
 
         if let minutes = match.elapsedMinutes, match.isLive {
-            line += ", \(minutes) minutos"
+            let counted = MatchPeriod.containing(minute: minutes).countedMinute(minutes)
+            line += ", \(counted) minutos"
         }
 
         return line + "."

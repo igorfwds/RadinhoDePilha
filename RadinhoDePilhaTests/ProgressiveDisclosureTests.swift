@@ -26,7 +26,7 @@ struct ProgressiveDisclosureTests {
 
         await viewModel.speakScore()
 
-        #expect(await spy.interruptingText == ["Náutico 2, CRB 1. Segundo tempo, 67 minutos."])
+        #expect(await spy.interruptingText == ["Náutico 2, CRB 1. Segundo tempo, 22 minutos."])
     }
 
     @Test("The second layer says the latest moment and the one before it")

@@ -251,7 +251,76 @@ struct TemplateNarrationEngineTests {
         )
         let narration = try #require(engine.narrate(card, in: match(events: [card])))
 
-        #expect(narration.text.contains("acréscimos") || narration.text.contains("45 mais 2"))
+        #expect(narration.text.contains("acréscimo"))
+    }
+
+    @Test("Second-half minutes are counted from the start of the half, as radio does")
+    func secondHalfMinuteIsRelative() throws {
+        // Brazilian radio restarts the count at half time: clock 52 is "aos 7 do segundo
+        // tempo". Saying 52 is a domain error a listener would notice at once.
+        let card = event(.yellowCard, minute: 52, player: "Wanderson")
+        let narration = try #require(engine.narrate(card, in: match(events: [card])))
+
+        #expect(narration.text.contains("7"))
+        #expect(!narration.text.contains("52"))
+        #expect(narration.text.contains("segundo tempo") || narration.text.contains("etapa complementar"))
+    }
+
+    @Test("Every second-half wording counts from the start of the half")
+    func everySecondHalfWordingIsRelative() {
+        for persona in NarratorPersona.allCases {
+            let options = RadioPhrasebook(persona: persona)
+                .timeMarker(minute: 66, stoppage: nil, period: .secondHalf)
+
+            for option in options {
+                #expect(option.contains("21"), "\(option)")
+                #expect(!option.contains("66"), "\(option)")
+            }
+        }
+    }
+
+    @Test("First-half stoppage is said as the minute of the first half or the added minute")
+    func firstHalfStoppageIsIdentified() {
+        // 45+6 must not come out as a bare 51, which a listener would place in the second half.
+        let options = RadioPhrasebook().timeMarker(minute: 45, stoppage: 6, period: .firstHalf)
+
+        for option in options {
+            #expect(
+                option.contains("51 do primeiro tempo")
+                    || option.contains("sexto minuto de acréscimo do primeiro tempo")
+                    || option.contains("acréscimos do primeiro tempo, aos 51"),
+                "\(option)"
+            )
+        }
+        #expect(options.contains { $0.contains("sexto minuto de acréscimo") })
+    }
+
+    @Test("Second-half stoppage continues the count of the second half")
+    func secondHalfStoppageIsRelative() {
+        let options = RadioPhrasebook().timeMarker(minute: 90, stoppage: 3, period: .secondHalf)
+
+        for option in options {
+            #expect(option.contains("48") || option.contains("terceiro minuto"), "\(option)")
+            #expect(!option.contains("90") && !option.contains("93"), "\(option)")
+            #expect(option.contains("segundo tempo"), "\(option)")
+        }
+    }
+
+    @Test("The first minute of a half is not said as \"aos 1 minutos\"")
+    func firstMinuteOfHalfReadsNaturally() {
+        let options = RadioPhrasebook().timeMarker(minute: 46, stoppage: nil, period: .secondHalf)
+
+        for option in options {
+            #expect(!option.contains("1 minutos"), "\(option)")
+            #expect(option.contains("segundo tempo"), "\(option)")
+        }
+    }
+
+    @Test("The summary credits second-half goals with the minute of the half")
+    func summaryScorersUseRelativeMinute() {
+        #expect(MatchPeriod.spokenMoment(minute: 66, stoppage: nil) == "aos 21 do segundo tempo")
+        #expect(MatchPeriod.spokenMoment(minute: 45, stoppage: 6) == "aos 51 do primeiro tempo")
+        #expect(MatchPeriod.spokenMoment(minute: 23, stoppage: nil) == "aos 23 do primeiro tempo")
     }
 
     @Test("The end of the first half is not narrated as the end of the match")
@@ -424,11 +493,12 @@ struct TemplateNarrationEngineTests {
 
         #expect(texts.count == 3)
         // First of the minute keeps the reference.
-        #expect(texts[0].contains("58"))
+        // Clock 58 is said as 13 of the second half.
+        #expect(texts[0].contains("13"))
         // Second shares the instant, so it drops it and starts with the event itself.
-        #expect(!texts[1].contains("58"))
+        #expect(!texts[1].contains("13"))
         #expect(!texts[1].hasPrefix(" "))
         // The clock moved, so the reference comes back.
-        #expect(texts[2].contains("59"))
+        #expect(texts[2].contains("14"))
     }
 }

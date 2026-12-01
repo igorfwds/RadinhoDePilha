@@ -284,10 +284,10 @@ nonisolated private extension TemplateNarrationEngine {
             switch event.kind {
             case .goal, .penaltyScored:
                 guard event.team.id == team.id else { return nil }
-                return "\(player) aos \(event.minute)"
+                return "\(player) \(MatchPeriod.spokenMoment(minute: event.minute, stoppage: event.stoppageMinute))"
             case .ownGoal:
                 guard event.team.id != team.id else { return nil }
-                return "\(player), contra, aos \(event.minute)"
+                return "\(player), contra, \(MatchPeriod.spokenMoment(minute: event.minute, stoppage: event.stoppageMinute))"
             default:
                 return nil
             }
