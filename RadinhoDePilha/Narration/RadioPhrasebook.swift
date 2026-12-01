@@ -15,6 +15,32 @@ nonisolated enum MatchPeriod: Sendable {
         }
     }
 
+    /// Clock minute at which the period starts, from which radio counts the minutes.
+    var startMinute: Int {
+        switch self {
+        case .firstHalf: 0
+        case .secondHalf: 45
+        case .extraTime: 90
+        }
+    }
+
+    /// Minute counted from the start of the period, as radio says it: clock 52 is 7 of the
+    /// second half, and 45+6 is 51 of the first.
+    func countedMinute(_ clockMinute: Int, stoppage: Int? = nil) -> Int {
+        max(clockMinute - startMinute, 0) + max(stoppage ?? 0, 0)
+    }
+
+    /// Short reference to a moment, for lists such as the scorers in the summary: "aos 7 do
+    /// segundo tempo", or "no primeiro minuto do primeiro tempo" where "aos 1" would be wrong.
+    static func spokenMoment(minute: Int, stoppage: Int?) -> String {
+        let period = containing(minute: minute)
+        let counted = period.countedMinute(minute, stoppage: stoppage)
+        if counted <= 1 {
+            return "no primeiro minuto do \(period.spokenName)"
+        }
+        return "aos \(counted) do \(period.spokenName)"
+    }
+
     /// Derived from the minute, rather than from the provider's free-text detail, which differs
     /// between vendors and would leak their vocabulary into the narration.
     static func containing(minute: Int) -> MatchPeriod {
@@ -42,9 +68,12 @@ nonisolated enum MatchPeriod: Sendable {
 /// no goleiro" for a missed penalty, no "de fora da área" for a goal, because the provider does
 /// not report it, and inventing detail would make the app narrate things that did not happen.
 ///
-/// The wording draws on the conventions of Brazilian radio football commentary as generally
-/// known. It is **not** derived from a transcribed corpus. Grounding it in a recorded and
-/// transcribed broadcast remains open work, and would strengthen the dissertation considerably.
+/// The wording draws on the conventions of Brazilian radio football commentary, checked against
+/// an automatic transcription (generated captions) of eleven radio stations narrating the same
+/// Náutico match. Only expressions repeated across stations were taken, as conventions of the
+/// genre; catchphrases of identifiable narrators were left out. The transcription is a secondary
+/// source, good for patterns and not for quotation, so grounding the wording in a recorded and
+/// manually transcribed broadcast remains open work.
 nonisolated struct RadioPhrasebook: Sendable {
     /// Style this phrasebook speaks in.
     ///
@@ -59,41 +88,73 @@ nonisolated struct RadioPhrasebook: Sendable {
 
     // MARK: - Time reference
 
+    /// How the minute is said, counted from the start of the half, as Brazilian radio does.
+    ///
+    /// The domain keeps the clock as the providers do, running from 0 to 90 with stoppage apart
+    /// ("45+6", "90+3"). Radio restarts the count at half time: minute 52 is "aos 7 do segundo
+    /// tempo", and the sixth minute of first-half stoppage is "aos 51 do primeiro tempo" or "no
+    /// sexto minuto de acréscimo", never a bare 51, which a listener would take for the second
+    /// half.
     func timeMarker(minute: Int, stoppage: Int?, period: MatchPeriod) -> [String] {
+        let start = period.startMinute
+        let half = period.spokenName
+
         if let stoppage, stoppage > 0 {
+            // Past the end of the half: the count goes on from there, e.g. 45+6 is 51.
+            let counted = minute - start + stoppage
+            var options = [
+                "Aos \(counted) do \(half), nos acréscimos.",
+                "Nos acréscimos do \(half), aos \(counted) minutos."
+            ]
+            if let ordinal = Self.ordinal(stoppage) {
+                options.append("No \(ordinal) minuto de acréscimo do \(half).")
+            }
+            return options
+        }
+
+        let counted = max(minute - start, 0)
+
+        if counted <= 1 {
+            // "Aos 1 minutos" is wrong in Portuguese, and minute 0 is said the same way.
             return [
-                "Aos \(minute) mais \(stoppage), nos acréscimos.",
-                "Nos acréscimos do \(period.spokenName), aos \(minute) mais \(stoppage).",
-                "Minuto \(minute) mais \(stoppage)."
+                "No primeiro minuto do \(half).",
+                "Com um minuto do \(half)."
             ]
         }
 
         if persona == .passionate {
             // Shorter, because the point is to get to the event.
             return [
-                "Aos \(minute)!",
-                "Minuto \(minute)!",
-                "Aos \(minute) do \(period.spokenName)!"
+                "Aos \(counted) do \(half)!",
+                "Minuto \(counted) do \(half)!"
             ]
         }
 
         var options = [
-            "Aos \(minute) minutos do \(period.spokenName).",
-            "Minuto \(minute) do \(period.spokenName).",
-            "Aos \(minute) do \(period.spokenName).",
-            "Quando eram decorridos \(minute) minutos do \(period.spokenName).",
-            "Na marca de \(minute) minutos."
+            "Aos \(counted) minutos do \(half).",
+            "Minuto \(counted) do \(half).",
+            "Aos \(counted) do \(half).",
+            "Quando eram decorridos \(counted) minutos do \(half)."
         ]
 
         if period == .secondHalf {
-            options.append("Aos \(minute) da etapa complementar.")
-        }
-
-        if minute >= 80 {
-            options.append("Na reta final, aos \(minute) minutos.")
+            options.append("Aos \(counted) da etapa complementar.")
+            if counted >= 35 {
+                options.append("Na reta final, aos \(counted) do segundo tempo.")
+            }
         }
 
         return options
+    }
+
+    /// Ordinal for a stoppage minute, masculine, as in "sexto minuto de acréscimo".
+    static func ordinal(_ number: Int) -> String? {
+        let words = [
+            "primeiro", "segundo", "terceiro", "quarto", "quinto", "sexto", "sétimo", "oitavo",
+            "nono", "décimo", "décimo primeiro", "décimo segundo", "décimo terceiro",
+            "décimo quarto", "décimo quinto"
+        ]
+        return words.indices.contains(number - 1) ? words[number - 1] : nil
     }
 
     // MARK: - Goals
@@ -434,7 +495,8 @@ nonisolated struct RadioPhrasebook: Sendable {
 
     /// Where the match currently stands in time.
     func summaryStage(period: MatchPeriod, minute: Int) -> [String] {
-        [
+        let minute = period.countedMinute(minute)
+        return [
             "\(period.spokenName.capitalizedFirst), \(minute) minutos.",
             "Estamos aos \(minute) minutos do \(period.spokenName).",
             "\(minute) minutos de \(period.spokenName)."
